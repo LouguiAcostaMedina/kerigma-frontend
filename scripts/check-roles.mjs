@@ -17,8 +17,8 @@ import { ROLES, ROLE_LABELS, ROLE_OPTIONS, TEACHER_ROLES, PASTOR_ROLES, LEADER_R
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const srcDir = resolve(__dirname, '../src');
 
-const BACKEND_ROLES = ['super_admin', 'admin', 'director', 'leader', 'reader'];
-const ROLE_STR = '(super_admin|admin|director|leader|reader)';
+const BACKEND_ROLES = ['super_admin', 'admin', 'director', 'leader', 'reader', 'tesorero'];
+const ROLE_STR = '(super_admin|admin|director|leader|reader|tesorero)';
 const ROLE_LITERAL_RE = new RegExp(`'${ROLE_STR}'`, 'g');
 const ARRAY_LITERAL_RE = /\[[^\]]*\]/g;
 
