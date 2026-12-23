@@ -63,7 +63,7 @@ for (const [name, list] of Object.entries({ TEACHER_ROLES, PASTOR_ROLES, LEADER_
 // 2) Archivos de UI: deben referenciar el catálogo y no definir listas sueltas
 for (const rel of UI_FILES) {
   const src = readFileSync(resolve(srcDir, rel), 'utf8');
-  const usesCatalog = /\b(TEACHER_ROLES|PASTOR_ROLES|LEADER_ROLES|ROLES|ROLE_OPTIONS|ROLE_LABELS)\b/.test(src);
+  const usesCatalog = /\b(TEACHER_ROLES|PASTOR_ROLES|LEADER_ROLES|ROLES|ROLE_OPTIONS|ROLE_LABELS|useCatalog|RoleSelect)\b/.test(src);
   if (!usesCatalog) fail(`${rel}: no referencia el catálogo (ROLES/ROLE_OPTIONS/ROLE_LABELS/TEACHER_ROLES/...)`);
 
   let m;

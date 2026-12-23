@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { FaUsers, FaUserCheck, FaUserTimes, FaUserClock, FaChartLine, FaUserShield, FaUserTie, FaUserCog, FaCrown } from 'react-icons/fa';
+import { FaUsers, FaUserCheck, FaUserTimes, FaUserClock, FaChartLine, FaUserShield, FaUserTie, FaUserCog, FaCrown, FaCoins } from 'react-icons/fa';
 import { useCatalog } from '@/hooks/useCatalog';
 import styles from './UserStats.module.css';
 
@@ -67,7 +67,8 @@ const UserStats = ({ stats = {} }) => {
     { role: roles.ADMIN, label: `${roleLabels[roles.ADMIN]}es`, icon: <FaUserShield />, count: byRole[roles.ADMIN] || 0 },
     { role: roles.DIRECTOR, label: `${roleLabels[roles.DIRECTOR]}es`, icon: <FaUserTie />, count: byRole[roles.DIRECTOR] || 0 },
     { role: roles.LEADER, label: `${roleLabels[roles.LEADER]}es`, icon: <FaUserCog />, count: byRole[roles.LEADER] || 0 },
-    { role: roles.READER, label: `${roleLabels[roles.READER]}es`, icon: <FaUsers />, count: byRole[roles.READER] || 0 }
+    { role: roles.READER, label: `${roleLabels[roles.READER]}es`, icon: <FaUsers />, count: byRole[roles.READER] || 0 },
+    { role: roles.TESORERO, label: `${roleLabels[roles.TESORERO]}s`, icon: <FaCoins />, count: byRole[roles.TESORERO] || 0 }
   ];
 
   // Top iglesias por número de usuarios
