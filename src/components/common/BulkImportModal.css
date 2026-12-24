@@ -60,7 +60,7 @@
   background: var(--color-surface-alt);
 }
 
-.drop-zone:hover:not(:disabled) {
+.drop-zone:hover:not([aria-disabled="true"]) {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
 }
@@ -70,7 +70,7 @@
   outline-offset: 3px;
 }
 
-.drop-zone:disabled {
+.drop-zone[aria-disabled="true"] {
   cursor: wait;
 }
 
@@ -95,6 +95,24 @@
   font-size: 12px;
   color: var(--color-text-secondary);
   margin: 0;
+}
+
+.import-upload-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.import-upload-status p {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.import-upload-status progress {
+  width: min(180px, 100%);
+  accent-color: var(--color-accent);
 }
 
 /* Preview */

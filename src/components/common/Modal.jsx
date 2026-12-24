@@ -3,7 +3,7 @@
  * Modal genérico con diferentes tamaños y funcionalidades
  */
 
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { FaTimes } from 'react-icons/fa';
 import PropTypes from 'prop-types';
@@ -20,10 +20,14 @@ const Modal = ({
   closeOnEscape = true,
   className = ''
 }) => {
+  const dialogRef = useRef(null);
+  const titleId = useId();
+
   // Manejar tecla Escape
   const handleEscape = useCallback((e) => {
     if (closeOnEscape && e.key === 'Escape') {
-      onClose();
+      const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+      if (dialogs[dialogs.length - 1] === dialogRef.current) onClose();
     }
   }, [closeOnEscape, onClose]);
 
@@ -34,29 +38,45 @@ const Modal = ({
     }
   }, [closeOnBackdrop, onClose]);
 
-  // Efectos para manejar el modal
   useEffect(() => {
-    if (isOpen) {
-      // Prevenir scroll del body
-      document.body.style.overflow = 'hidden';
-      
-      // Agregar event listener para Escape
-      if (closeOnEscape) {
-        document.addEventListener('keydown', handleEscape);
-      }
-    } else {
-      // Restaurar scroll del body
-      document.body.style.overflow = 'unset';
+    if (!isOpen) return;
+    const previouslyFocused = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    if (!dialogRef.current?.contains(previouslyFocused)) {
+      dialogRef.current?.focus({ preventScroll: true });
     }
 
-    // Cleanup
     return () => {
-      document.body.style.overflow = 'unset';
-      if (closeOnEscape) {
-        document.removeEventListener('keydown', handleEscape);
+      document.body.style.overflow = previousOverflow;
+      if (previouslyFocused instanceof HTMLElement && previouslyFocused.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
       }
     };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !closeOnEscape) return;
+    document.addEventListener('keydown', handleEscape);
+    return () => document.removeEventListener('keydown', handleEscape);
   }, [isOpen, closeOnEscape, handleEscape]);
+
+  const keepTabInside = (event) => {
+    if (event.key !== 'Tab') return;
+    const dialog = event.currentTarget;
+    const candidates = Array.from(
+      dialog.querySelectorAll('button, input, select, textarea, a[href], [tabindex], [contenteditable]')
+    ).filter(element => element.tabIndex >= 0 && !element.matches(':disabled') && element.getClientRects().length);
+    const first = candidates[0];
+    const last = candidates.at(-1);
+    const focused = document.activeElement;
+
+    if (!first || focused === dialog || (event.shiftKey ? focused === first : focused === last)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first)?.focus();
+    }
+  };
 
   // No renderizar si el modal no está abierto
   if (!isOpen) return null;
@@ -74,18 +94,26 @@ const Modal = ({
       data-size={isFullScreen ? 'full-screen' : undefined}
       onClick={handleBackdropClick}
     >
-      <div 
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        aria-label={title ? undefined : 'Diálogo'}
+        tabIndex={-1}
         className={`${styles.modalContainer} ${sizeClass} ${className}`}
+        onKeyDown={keepTabInside}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header del modal */}
         {(title || showCloseButton) && (
           <div className={styles.modalHeader}>
             {title && (
-              <h2 className={styles.modalTitle}>{title}</h2>
+              <h2 id={titleId} className={styles.modalTitle}>{title}</h2>
             )}
             {showCloseButton && (
               <button
+                type="button"
                 onClick={onClose}
                 className={styles.closeButton}
                 aria-label="Cerrar modal"

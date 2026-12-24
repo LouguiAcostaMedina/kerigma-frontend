@@ -26,16 +26,21 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
   const [file, setFile] = useState(null);
   const [rows, setRows] = useState([]);
   const [isReading, setIsReading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState(null);
   const [headers, setHeaders] = useState([]);
   const [isImporting, setIsImporting] = useState(false);
   const [result, setResult] = useState(null);
   const [step, setStep] = useState('select');
   const fileInputRef = useRef(null);
   const selectionVersion = useRef(0);
+  const pendingUpload = useRef(null);
   const previewRows = rows.slice(0, 5);
 
   const resetState = () => {
     selectionVersion.current += 1;
+    pendingUpload.current?.abort();
+    pendingUpload.current = null;
+    setUploadPercent(null);
     setFile(null);
     setRows([]);
     setIsReading(false);
@@ -99,11 +104,13 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
     return { headers: parsedHeaders, rows: parsedRows };
   };
 
-  const parseExcel = async (selected) => {
+  const parseExcel = async (selected, signal, onUploadProgress) => {
     const payload = new FormData();
     payload.append('file', selected);
     const response = await api.post('/import/preview', payload, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      signal,
+      onUploadProgress,
     });
     return response.data.data;
   };
@@ -112,6 +119,10 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
     if (!selected) return;
 
     const version = ++selectionVersion.current;
+    pendingUpload.current?.abort();
+    const upload = new AbortController();
+    pendingUpload.current = upload;
+    setUploadPercent(null);
     setIsReading(true);
     setResult(null);
 
@@ -124,7 +135,11 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
       if (ext === 'csv' || ext === 'txt') {
         parsed = parseCSV(await selected.text());
       } else if (ext === 'xlsx' || ext === 'xls') {
-        parsed = await parseExcel(selected);
+        parsed = await parseExcel(selected, upload.signal, ({ loaded, total }) => {
+          if (selectionVersion.current === version && total > 0) {
+            setUploadPercent(Math.min(100, Math.round(100 * loaded / total)));
+          }
+        });
       } else {
         throw new Error('Usa un archivo .csv, .txt, .xlsx o .xls.');
       }
@@ -139,11 +154,14 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
       setRows(parsed.rows);
       setStep('preview');
     } catch (error) {
-      if (selectionVersion.current !== version) return;
+      if (selectionVersion.current !== version || error.name === 'AbortError') return;
       const message = error.response?.data?.message || error.message || 'Comprueba el formato del archivo.';
       showNotification({ type: 'error', title: 'Error al leer el archivo', message });
     } finally {
-      if (selectionVersion.current === version) setIsReading(false);
+      if (selectionVersion.current === version) {
+        pendingUpload.current = null;
+        setIsReading(false);
+      }
     }
   };
 
@@ -199,8 +217,8 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
           <button
             type="button"
             className="drop-zone"
-            disabled={isReading}
-            onClick={() => fileInputRef.current?.click()}
+            aria-disabled={isReading}
+            onClick={() => { if (!isReading) fileInputRef.current?.click(); }}
             onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
             onDrop={(e) => {
               e.preventDefault();
@@ -220,7 +238,20 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
             <span className="drop-text">Arrastra un archivo aquí o selecciónalo</span>
             <span className="drop-sub">Hasta {MAX_IMPORT_ROWS} filas y 5 MB</span>
           </button>
-          {isReading && <p role="status">Leyendo el archivo…</p>}
+          {isReading && (
+            <div className="import-upload-status">
+              <p role="status">
+                {uploadPercent === null ? 'Leyendo el archivo…' :
+                  uploadPercent < 100 ? 'Subiendo el archivo…' : 'Validando el archivo…'}
+              </p>
+              {uploadPercent !== null && (
+                <progress aria-label="Progreso de carga del archivo" max={100} value={uploadPercent} />
+              )}
+              <button type="button" className="btn-secondary" onClick={resetState}>
+                Cancelar lectura
+              </button>
+            </div>
+          )}
 
           <input
             ref={fileInputRef}
@@ -269,7 +300,11 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
                   <tr key={i}>
                     <td className="row-num-col">{i + 1}</td>
                     {headers.map(h => (
-                      <td key={h}>{String(row[h] ?? '')}</td>
+                      <td key={h}>
+                        {entity === 'users' && h.trim().toLowerCase() === 'password' && row[h]
+                          ? '••••••'
+                          : String(row[h] ?? '')}
+                      </td>
                     ))}
                   </tr>
                 ))}
