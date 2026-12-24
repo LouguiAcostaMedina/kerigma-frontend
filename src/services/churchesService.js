@@ -13,8 +13,7 @@ export const churchesService = {
    */
   getChurches: async (params = {}, signal) => {
     try {
-      const response = await apiClient.get('/churches', { params, signal });
-      return response.data;
+      return await apiClient.get('/churches', { params, signal });
     } catch (error) {
       if (error.name === 'AbortError' || error.message?.includes('cancelada')) return;
       console.error('Error fetching churches:', error);
