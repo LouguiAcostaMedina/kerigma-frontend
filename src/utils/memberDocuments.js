@@ -5,6 +5,7 @@
 
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
+import { csvText } from './spreadsheet';
 
 const CHURCH_NAME = 'Iglesia Adventista del Séptimo Día';
 const CHURCH_ADDRESS = 'Dirección de la Iglesia';
@@ -194,10 +195,7 @@ export function exportMembersToCsv(members) {
     m.occupation || '',
   ]);
 
-  const csvContent = [
-    headers.join(','),
-    ...rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')),
-  ].join('\n');
+  const csvContent = csvText([headers, ...rows]);
 
   const BOM = '\uFEFF';
   const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
