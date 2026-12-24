@@ -323,3 +323,18 @@
   background: var(--color-surface-alt);
   color: var(--color-text);
 }
+
+.import-group {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.import-group select {
+  width: 100%;
+  padding: 8px 12px;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}

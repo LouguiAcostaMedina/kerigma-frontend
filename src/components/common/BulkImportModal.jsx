@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useId, useState, useRef } from 'react';
 import Modal from '@/components/common/Modal';
 import api from '@/services/api';
 import { showNotification } from '@/utils/notifications';
@@ -30,11 +30,35 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
   const [headers, setHeaders] = useState([]);
   const [isImporting, setIsImporting] = useState(false);
   const [result, setResult] = useState(null);
+  const [previewErrors, setPreviewErrors] = useState([]);
+  const [groups, setGroups] = useState([]);
+  const [groupsStatus, setGroupsStatus] = useState('loading');
+  const [selectedGroup, setSelectedGroup] = useState('');
+  const [groupsRequest, setGroupsRequest] = useState(0);
+  const groupInputId = useId();
   const [step, setStep] = useState('select');
   const fileInputRef = useRef(null);
   const selectionVersion = useRef(0);
   const pendingUpload = useRef(null);
   const previewRows = rows.slice(0, 5);
+  const needsGroup = !groupId && (entity === 'members' || entity === 'students');
+  const targetGroupId = groupId || selectedGroup;
+  const fileSelectionDisabled = isReading || (needsGroup && !targetGroupId);
+
+  useEffect(() => {
+    if (!isOpen || !needsGroup) return undefined;
+    const controller = new AbortController();
+    api.get('/groups', { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        setGroups(Array.isArray(data?.data) ? data.data : []);
+        setGroupsStatus('ready');
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setGroupsStatus('error');
+      });
+    return () => controller.abort();
+  }, [groupsRequest, isOpen, needsGroup]);
 
   const resetState = () => {
     selectionVersion.current += 1;
@@ -47,11 +71,14 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
     setHeaders([]);
     setIsImporting(false);
     setResult(null);
+    setPreviewErrors([]);
     setStep('select');
   };
 
   const handleClose = () => {
     resetState();
+    setSelectedGroup('');
+    setGroupsStatus('loading');
     onClose();
   };
 
@@ -106,6 +133,7 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
 
   const parseExcel = async (selected, signal, onUploadProgress) => {
     const payload = new FormData();
+    payload.append('entity', entity);
     payload.append('file', selected);
     const response = await api.post('/import/preview', payload, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -116,7 +144,7 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
   };
 
   const handleFileSelect = async (selected) => {
-    if (!selected) return;
+    if (!selected || (needsGroup && !targetGroupId)) return;
 
     const version = ++selectionVersion.current;
     pendingUpload.current?.abort();
@@ -152,6 +180,7 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
       setFile(selected);
       setHeaders(parsed.headers);
       setRows(parsed.rows);
+      setPreviewErrors(parsed.errors || []);
       setStep('preview');
     } catch (error) {
       if (selectionVersion.current !== version || error.name === 'AbortError') return;
@@ -166,17 +195,20 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
   };
 
   const handleImport = async () => {
-    if (!file) return;
+    if (!file || (needsGroup && !targetGroupId)) return;
 
     setIsImporting(true);
     try {
       const payload = { entity, rows };
-      if (groupId) {
-        payload.groupId = groupId;
-      }
+      if (targetGroupId) payload.groupId = targetGroupId;
 
-      const response = await api.post('/import', payload);
-      const data = response.data?.data ?? response.data;
+      const response = await api.post('/import', payload, {
+        validateStatus: status => status === 200 || status === 422,
+      });
+      const data = response.data?.data;
+      if (!data || typeof data.imported !== 'number') {
+        throw new Error(response.data?.message || 'Error durante la importación');
+      }
 
       setResult(data);
       setStep('result');
@@ -214,17 +246,35 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
             <p className="import-hint">Archivos soportados: <strong>.csv</strong>, <strong>.xlsx</strong>, <strong>.xls</strong></p>
           </div>
 
+          {needsGroup && (
+            <div className="import-group">
+              <label htmlFor={groupInputId}>Grupo de destino</label>
+              <select id={groupInputId} value={selectedGroup} disabled={groupsStatus !== 'ready' || isReading}
+                onChange={event => setSelectedGroup(event.target.value)}>
+                <option value="">Selecciona un grupo</option>
+                {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+              </select>
+              {groupsStatus === 'loading' && <p role="status">Cargando grupos…</p>}
+              {groupsStatus === 'ready' && groups.length === 0 && <p>No hay grupos disponibles para importar.</p>}
+              {groupsStatus === 'error' && (
+                <button type="button" className="btn-secondary" onClick={() => {
+                  setGroupsStatus('loading');
+                  setGroupsRequest(request => request + 1);
+                }}>Reintentar cargar grupos</button>
+              )}
+            </div>
+          )}
           <button
             type="button"
             className="drop-zone"
-            aria-disabled={isReading}
-            onClick={() => { if (!isReading) fileInputRef.current?.click(); }}
+            aria-disabled={fileSelectionDisabled}
+            onClick={() => { if (!fileSelectionDisabled) fileInputRef.current?.click(); }}
             onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
             onDrop={(e) => {
               e.preventDefault();
               e.stopPropagation();
               const dropped = e.dataTransfer.files?.[0];
-              if (!isReading) void handleFileSelect(dropped);
+              if (!fileSelectionDisabled) void handleFileSelect(dropped);
             }}
           >
             <span className="drop-icon">
@@ -257,7 +307,7 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
             ref={fileInputRef}
             type="file"
             accept=".csv,.xlsx,.xls,.txt"
-            disabled={isReading}
+            disabled={fileSelectionDisabled}
             onChange={(event) => {
               const selected = event.currentTarget.files?.[0];
               event.currentTarget.value = '';
@@ -280,11 +330,20 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
                 Cambiar archivo
               </button>
               <button className="btn-primary" onClick={handleImport} disabled={isImporting}>
-                {isImporting ? 'Importando...' : `Importar ${rows.length} filas`}
+                {isImporting ? 'Importando...' : `Importar ${rows.length} ${rows.length === 1 ? 'fila' : 'filas'}`}
               </button>
             </div>
           </div>
 
+          {previewErrors.length > 0 && (
+            <div className="result-errors" role="status">
+              <p>Revisa las filas con errores. Puedes corregir el archivo o importar las filas válidas.</p>
+              <ul>
+                {previewErrors.slice(0, 5).map(({ row, message }) => <li key={row}>Fila {row}: {message}</li>)}
+              </ul>
+              {previewErrors.length > 5 && <p>{previewErrors.length} filas con errores en total.</p>}
+            </div>
+          )}
           <div className="preview-table-wrapper">
             <table className="preview-table">
               <thead>
@@ -342,6 +401,9 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
           )}
 
           <div className="result-actions">
+            <button className="btn-secondary" onClick={resetState}>
+              Importar otro archivo
+            </button>
             <button className="btn-primary" onClick={handleClose}>
               Cerrar
             </button>
