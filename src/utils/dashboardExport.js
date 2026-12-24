@@ -4,6 +4,7 @@
  * provenientes de /dashboard/kpis y /dashboard/spiritual-health
  */
 
+import { spreadsheetRow } from './spreadsheet';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx-js-style';
@@ -139,12 +140,12 @@ const triggerDownload = (blob, filename) => {
 export const exportDashboardExcel = ({ kpis, spiritual }) => {
   const wb = XLSX.utils.book_new();
 
-  const kpiSheet = XLSX.utils.aoa_to_sheet([['Métrica', 'Valor'], ...buildKpiRows(kpis)]);
+  const kpiSheet = XLSX.utils.aoa_to_sheet([['Métrica', 'Valor'], ...buildKpiRows(kpis)].map(spreadsheetRow));
   applyHeaderStyle(kpiSheet, 0, 2);
   kpiSheet['!cols'] = [{ wch: 36 }, { wch: 24 }];
   XLSX.utils.book_append_sheet(wb, kpiSheet, 'KPIs');
 
-  const pillarSheet = XLSX.utils.aoa_to_sheet([['Pilar', 'Valor (%)', 'Descripción'], ...buildPillarRows(spiritual)]);
+  const pillarSheet = XLSX.utils.aoa_to_sheet([['Pilar', 'Valor (%)', 'Descripción'], ...buildPillarRows(spiritual)].map(spreadsheetRow));
   applyHeaderStyle(pillarSheet, 0, 3);
   pillarSheet['!cols'] = [{ wch: 20 }, { wch: 12 }, { wch: 60 }];
   XLSX.utils.book_append_sheet(wb, pillarSheet, 'Pilares');
@@ -152,7 +153,7 @@ export const exportDashboardExcel = ({ kpis, spiritual }) => {
   const goalSheet = XLSX.utils.aoa_to_sheet([
     ['Meta', 'Tipo', 'Planificado', 'Alcanzado', 'Progreso (%)', 'Estado'],
     ...buildGoalRows(spiritual)
-  ]);
+  ].map(spreadsheetRow));
   applyHeaderStyle(goalSheet, 0, 6);
   goalSheet['!cols'] = [{ wch: 40 }, { wch: 18 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 14 }];
   XLSX.utils.book_append_sheet(wb, goalSheet, 'Metas');

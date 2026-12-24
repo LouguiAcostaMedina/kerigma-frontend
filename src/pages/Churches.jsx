@@ -47,6 +47,7 @@ import {ChurchForm} from '@/components/forms/ChurchForm';
 import {ChurchStats} from '@/components/forms/ChurchStats';
 import {ChurchDashboard} from '@/components/dashboard/ChurchDashboard';
 import { downloadBlob, dateStamp } from '@/utils/downloadBlob';
+import { csvText, spreadsheetRow } from '@/utils/spreadsheet';
 import ExportMenu from '@/components/common/ExportMenu';
 import PageHeader from '@/components/common/PageHeader';
 import EmptyState from '@/components/common/EmptyState';
@@ -94,30 +95,35 @@ const useDebounced = (value, delay = 400) => {
 /**
  * Util: exportar a CSV
  */
-const exportToCSV = (rows, filename = `iglesias_${dateStamp()}.csv`) => {
-  if (!Array.isArray(rows) || rows.length === 0) {
-    const blob = new Blob(['name,code,city,state,status,memberCount,activeMembers\n'], { type: 'text/csv;charset=utf-8;' });
-    downloadBlob(blob, filename);
-    return;
-  }
-  const headers = [
-    'name', 'code', 'address', 'city', 'state', 'phone', 'email',
-    'status', 'memberCount', 'activeMembers', 'foundedDate',
+const CHURCH_EXPORT_FIELDS = [
+  'name', 'code', 'address', 'city', 'state', 'phone', 'email',
+  'status', 'memberCount', 'activeMembers', 'foundedDate',
+];
+
+function churchExportRows(churches) {
+  return [
+    CHURCH_EXPORT_FIELDS,
+    ...churches.map(church => CHURCH_EXPORT_FIELDS.map(field =>
+      field === 'foundedDate' ? fmtDate(church[field]) : church[field],
+    )),
   ];
-  const esc = (s) => {
-    if (s === undefined || s === null) return '';
-    const str = String(s).replaceAll('"', '""');
-    if (str.includes(',') || str.includes('\n')) return `"${str}"`;
-    return str;
-  };
-  const lines = [headers.join(',')];
-  for (const r of rows) {
-    const row = headers.map((h) => esc(h === 'foundedDate' ? fmtDate(r[h]) : r[h]));
-    lines.push(row.join(','));
-  }
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  downloadBlob(blob, filename);
-};
+}
+
+function exportToCSV(rows) {
+  const blob = new Blob([csvText(churchExportRows(rows))], { type: 'text/csv;charset=utf-8;' });
+  downloadBlob(blob, 'iglesias_' + dateStamp() + '.csv');
+}
+
+async function exportToExcel(rows) {
+  const { utils, write } = await import('xlsx-js-style');
+  const workbook = utils.book_new();
+  const sheet = utils.aoa_to_sheet(churchExportRows(rows).map(spreadsheetRow));
+  utils.book_append_sheet(workbook, sheet, 'Iglesias');
+  const binary = write(workbook, { bookType: 'xlsx', type: 'array' });
+  downloadBlob(new Blob([binary], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  }), 'iglesias_' + dateStamp() + '.xlsx');
+}
 
 const exportToJSON = (rows, filename = `iglesias_${dateStamp()}.json`) => {
   const pretty = JSON.stringify(rows ?? [], null, 2);
@@ -282,7 +288,7 @@ const Churches = () => {
       if (format === 'csv') exportToCSV(rows);
       else if (format === 'json') exportToJSON(rows);
       else if (format === 'pdf') await exportToPDF(rows);
-      else if (format === 'xlsx') exportToCSV(rows, `iglesias_${dateStamp()}.csv`);
+      else if (format === 'xlsx') await exportToExcel(rows);
     } catch (e) {
       console.error('Error exporting churches:', e);
     }
