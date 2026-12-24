@@ -256,7 +256,7 @@ const Members = () => {
   const canEdit = [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.LEADER].some(r => hasRole(r));
   const canDelete = [ROLES.ADMIN, ROLES.DIRECTOR].some(r => hasRole(r));
   const canExport = true; // Todos pueden exportar
-  const canImport = [ROLES.ADMIN, ROLES.DIRECTOR].some(r => hasRole(r));
+  const canImport = hasRole(ROLES.ADMIN);
 
   return (
     <div className={styles.membersPage}>

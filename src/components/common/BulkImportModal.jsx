@@ -19,18 +19,26 @@ const ENTITY_FIELDS = {
   users: ['firstName', 'lastName', 'email', 'password', 'role'],
 };
 
+const MAX_IMPORT_ROWS = 500;
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+
 const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
   const [file, setFile] = useState(null);
-  const [previewRows, setPreviewRows] = useState([]);
+  const [rows, setRows] = useState([]);
+  const [isReading, setIsReading] = useState(false);
   const [headers, setHeaders] = useState([]);
   const [isImporting, setIsImporting] = useState(false);
   const [result, setResult] = useState(null);
   const [step, setStep] = useState('select');
   const fileInputRef = useRef(null);
+  const selectionVersion = useRef(0);
+  const previewRows = rows.slice(0, 5);
 
   const resetState = () => {
+    selectionVersion.current += 1;
     setFile(null);
-    setPreviewRows([]);
+    setRows([]);
+    setIsReading(false);
     setHeaders([]);
     setIsImporting(false);
     setResult(null);
@@ -91,44 +99,51 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
     return { headers: parsedHeaders, rows: parsedRows };
   };
 
-  const parseExcel = async (arrayBuffer) => {
-    const XLSX = await import('xlsx');
-    const workbook = XLSX.read(arrayBuffer, { type: 'array' });
-    const sheetName = workbook.SheetNames[0];
-    const sheet = workbook.Sheets[sheetName];
-    const data = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-    if (data.length === 0) return { headers: [], rows: [] };
-    const cols = Object.keys(data[0]);
-    return { headers: cols, rows: data };
+  const parseExcel = async (selected) => {
+    const payload = new FormData();
+    payload.append('file', selected);
+    const response = await api.post('/import/preview', payload, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data.data;
   };
 
-  const handleFileSelect = async (e) => {
-    const selected = e.target.files?.[0];
+  const handleFileSelect = async (selected) => {
     if (!selected) return;
 
-    setFile(selected);
+    const version = ++selectionVersion.current;
+    setIsReading(true);
     setResult(null);
 
     try {
+      if (selected.size > MAX_FILE_BYTES) {
+        throw new Error('El archivo no puede pesar más de 5 MB.');
+      }
       const ext = selected.name.split('.').pop().toLowerCase();
       let parsed;
-
       if (ext === 'csv' || ext === 'txt') {
-        const text = await selected.text();
-        parsed = parseCSV(text);
+        parsed = parseCSV(await selected.text());
       } else if (ext === 'xlsx' || ext === 'xls') {
-        const buffer = await selected.arrayBuffer();
-        parsed = await parseExcel(buffer);
+        parsed = await parseExcel(selected);
       } else {
-        showNotification({ type: 'error', title: 'Formato no soportado', message: 'Use archivos .csv, .xlsx o .xls' });
-        return;
+        throw new Error('Usa un archivo .csv, .txt, .xlsx o .xls.');
       }
 
+      if (selectionVersion.current !== version) return;
+      if (parsed.rows.length === 0 || parsed.rows.length > MAX_IMPORT_ROWS) {
+        throw new Error(`El archivo debe contener entre 1 y ${MAX_IMPORT_ROWS} filas de datos.`);
+      }
+
+      setFile(selected);
       setHeaders(parsed.headers);
-      setPreviewRows(parsed.rows.slice(0, 5));
+      setRows(parsed.rows);
       setStep('preview');
-    } catch {
-      showNotification({ type: 'error', title: 'Error al leer el archivo', message: 'El archivo está dañado o tiene un formato incorrecto' });
+    } catch (error) {
+      if (selectionVersion.current !== version) return;
+      const message = error.response?.data?.message || error.message || 'Comprueba el formato del archivo.';
+      showNotification({ type: 'error', title: 'Error al leer el archivo', message });
+    } finally {
+      if (selectionVersion.current === version) setIsReading(false);
     }
   };
 
@@ -137,24 +152,7 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
 
     setIsImporting(true);
     try {
-      const ext = file.name.split('.').pop().toLowerCase();
-      let allRows;
-
-      if (ext === 'csv' || ext === 'txt') {
-        const text = await file.text();
-        const parsed = parseCSV(text);
-        allRows = parsed.rows;
-      } else {
-        const buffer = await file.arrayBuffer();
-        const parsed = await parseExcel(buffer);
-        allRows = parsed.rows;
-      }
-
-      const payload = {
-        entity,
-        rows: allRows,
-      };
-
+      const payload = { entity, rows };
       if (groupId) {
         payload.groupId = groupId;
       }
@@ -198,39 +196,42 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
             <p className="import-hint">Archivos soportados: <strong>.csv</strong>, <strong>.xlsx</strong>, <strong>.xls</strong></p>
           </div>
 
-          <div
+          <button
+            type="button"
             className="drop-zone"
+            disabled={isReading}
             onClick={() => fileInputRef.current?.click()}
             onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
             onDrop={(e) => {
               e.preventDefault();
               e.stopPropagation();
               const dropped = e.dataTransfer.files?.[0];
-              if (dropped && fileInputRef.current) {
-                const dt = new DataTransfer();
-                dt.items.add(dropped);
-                fileInputRef.current.files = dt.files;
-                handleFileSelect({ target: { files: [dropped] } });
-              }
+              if (!isReading) void handleFileSelect(dropped);
             }}
           >
-            <div className="drop-icon">
+            <span className="drop-icon">
               <svg width="48" height="48" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
                 <polyline points="14,2 14,8 20,8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
                 <line x1="12" y1="18" x2="12" y2="12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
                 <polyline points="9,15 12,12 15,15" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
               </svg>
-            </div>
-            <p className="drop-text">Arrastra un archivo aquí o haz clic para seleccionar</p>
-            <p className="drop-sub">Máximo 500 filas por importación</p>
-          </div>
+            </span>
+            <span className="drop-text">Arrastra un archivo aquí o selecciónalo</span>
+            <span className="drop-sub">Hasta {MAX_IMPORT_ROWS} filas y 5 MB</span>
+          </button>
+          {isReading && <p role="status">Leyendo el archivo…</p>}
 
           <input
             ref={fileInputRef}
             type="file"
             accept=".csv,.xlsx,.xls,.txt"
-            onChange={handleFileSelect}
+            disabled={isReading}
+            onChange={(event) => {
+              const selected = event.currentTarget.files?.[0];
+              event.currentTarget.value = '';
+              void handleFileSelect(selected);
+            }}
             className="file-input-hidden"
           />
         </div>
@@ -241,14 +242,14 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
           <div className="preview-header">
             <div className="preview-file-info">
               <span className="preview-file-name">{file?.name}</span>
-              <span className="preview-row-count">{previewRows.length} de filas (vista previa)</span>
+              <span className="preview-row-count">Vista previa de {previewRows.length} de {rows.length} filas</span>
             </div>
             <div className="preview-actions">
-              <button className="btn-secondary" onClick={() => { setStep('select'); setFile(null); }}>
+              <button className="btn-secondary" onClick={resetState} disabled={isImporting}>
                 Cambiar archivo
               </button>
               <button className="btn-primary" onClick={handleImport} disabled={isImporting}>
-                {isImporting ? 'Importando...' : `Importar ${previewRows.length}+ filas`}
+                {isImporting ? 'Importando...' : `Importar ${rows.length} filas`}
               </button>
             </div>
           </div>

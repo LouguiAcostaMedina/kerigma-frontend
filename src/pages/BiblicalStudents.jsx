@@ -346,7 +346,7 @@ const BiblicalStudents = () => {
   const canEdit = [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.LEADER].some(r => hasRole(r));
   const canDelete = [ROLES.ADMIN, ROLES.DIRECTOR].some(r => hasRole(r));
   const canExport = true; // Todos pueden exportar
-  const canImport = [ROLES.ADMIN, ROLES.DIRECTOR].some(r => hasRole(r));
+  const canImport = hasRole(ROLES.ADMIN);
   const canBaptize = [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.LEADER].some(r => hasRole(r));
   const canGraduate = [ROLES.ADMIN, ROLES.DIRECTOR, ROLES.LEADER].some(r => hasRole(r));
 

@@ -47,18 +47,37 @@
 
 /* Drop zone */
 .drop-zone {
+  display: grid;
+  justify-items: center;
+  width: 100%;
+  font: inherit;
   border: 2px dashed var(--color-border);
   border-radius: var(--radius-lg);
   padding: 48px 24px;
   text-align: center;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
   background: var(--color-surface-alt);
 }
 
-.drop-zone:hover {
+.drop-zone:hover:not(:disabled) {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
+}
+
+.drop-zone:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+.drop-zone:disabled {
+  cursor: wait;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drop-zone {
+    transition: none;
+  }
 }
 
 .drop-icon {
