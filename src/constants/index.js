@@ -3,8 +3,9 @@
 import { ROLES, ROLE_LABELS, ROLE_PERMISSIONS } from './roles';
 // 2. Las exportamos inmediatamente para que Sidebar.jsx las pueda leer desde aquí
 export { ROLES, ROLE_LABELS, ROLE_PERMISSIONS };
-// 🔄 CAMBIO CLAVE: Ahora es dinámica. Si no existe la variable de entorno, usa el fallback local.
-export const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/v1';
+// En producción, el proxy del mismo origen publica /api/v1.
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+export const API_BASE_URL = configuredApiUrl || (import.meta.env.DEV ? 'http://localhost:5000/api/v1' : '/api/v1');
 
 // Configuración de semanas para reportes trimestrales
 export const WEEKS_CONFIG = {
