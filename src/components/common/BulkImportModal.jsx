@@ -38,6 +38,7 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
   const groupInputId = useId();
   const [step, setStep] = useState('select');
   const fileInputRef = useRef(null);
+  const importInFlight = useRef(false);
   const selectionVersion = useRef(0);
   const pendingUpload = useRef(null);
   const previewRows = rows.slice(0, 5);
@@ -76,6 +77,7 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
   };
 
   const handleClose = () => {
+    if (importInFlight.current) return;
     resetState();
     setSelectedGroup('');
     setGroupsStatus('loading');
@@ -195,7 +197,9 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
   };
 
   const handleImport = async () => {
-    if (!file || (needsGroup && !targetGroupId)) return;
+    if (!file || (needsGroup && !targetGroupId) || importInFlight.current) return;
+
+    importInFlight.current = true;
 
     setIsImporting(true);
     try {
@@ -225,6 +229,7 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
       const msg = err.response?.data?.message || err.message || 'Error durante la importación';
       showNotification({ type: 'error', title: 'Error de importación', message: msg });
     } finally {
+      importInFlight.current = false;
       setIsImporting(false);
     }
   };
@@ -232,7 +237,15 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
   const requiredFields = ENTITY_FIELDS[entity] || [];
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title={`Importar ${ENTITY_LABELS[entity]}`} size="large">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      title={`Importar ${ENTITY_LABELS[entity]}`}
+      size="large"
+      showCloseButton={!isImporting}
+      closeOnBackdrop={!isImporting}
+      closeOnEscape={!isImporting}
+    >
       {step === 'select' && (
         <div className="bulk-import-select">
           <div className="import-info">
@@ -317,6 +330,8 @@ const BulkImportModal = ({ isOpen, onClose, entity, groupId, onImported }) => {
           />
         </div>
       )}
+
+      {isImporting && <p role="status">Confirmando importación. Espera el resultado antes de cerrar.</p>}
 
       {step === 'preview' && (
         <div className="bulk-import-preview">
