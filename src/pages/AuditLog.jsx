@@ -9,6 +9,8 @@ import DataTable from '@/components/common/DataTable';
 import Loading from '@/components/common/Loading';
 import PageHeader from '@/components/common/PageHeader';
 import { auditService } from '@/services/auditService';
+import { useAuth } from '@/hooks/useAuth';
+import { downloadBlob } from '@/utils/downloadBlob';
 import { showToast } from '@/utils/notifications';
 import styles from './AuditLog.module.css';
 
@@ -51,9 +53,14 @@ const ENTITY_LABELS = {
   'weekly-metrics': 'Métricas semanales',
   quarterlygoals: 'Metas trimestrales',
   'audit-logs': 'Auditoría',
+  'financial-contributions': 'Contribuciones financieras',
 };
 
 const AuditLog = () => {
+  const { user } = useAuth();
+  const churchId = user?.churchId;
+  const [exporting, setExporting] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [logs, setLogs] = useState([]);
   const [stats, setStats] = useState(null);
   const [pagination, setPagination] = useState(null);
@@ -70,19 +77,18 @@ const AuditLog = () => {
   });
   const [showFilters, setShowFilters] = useState(false);
 
-  const loadLogs = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = {};
-      if (filters.entity) params.entity = filters.entity;
-      if (filters.action) params.action = filters.action;
-      if (filters.search) params.search = filters.search;
-      if (filters.dateFrom) params.dateFrom = filters.dateFrom;
-      if (filters.dateTo) params.dateTo = filters.dateTo;
-      params.page = filters.page;
-      params.limit = filters.limit;
+  const query = useCallback(() => ({
+    ...filters,
+    dateFrom: filters.dateFrom ? new Date(filters.dateFrom + 'T00:00:00').toISOString() : undefined,
+    dateTo: filters.dateTo ? new Date(filters.dateTo + 'T23:59:59.999').toISOString() : undefined,
+  }), [filters]);
 
-      const response = await auditService.getAuditLogs(params);
+  const loadLogs = useCallback(async (signal) => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const response = await auditService.getAuditLogs(query(), signal);
+      if (!response || signal.aborted) return;
       setLogs(response.data || []);
       setPagination({
         currentPage: response.currentPage,
@@ -91,13 +97,15 @@ const AuditLog = () => {
         from: response.from,
         to: response.to,
       });
-    } catch (error) {
-      console.error('Error loading audit logs:', error);
-      showToast('Error al cargar la bitácora de auditoría', 'error');
+    } catch {
+      if (signal.aborted) return;
+      setLogs([]);
+      setPagination(null);
+      setLoadError('No se pudo cargar la bitácora. Verifica los filtros y tus permisos.');
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
-  }, [filters]);
+  }, [query]);
 
   const loadStats = useCallback(async () => {
     try {
@@ -109,12 +117,26 @@ const AuditLog = () => {
   }, []);
 
   useEffect(() => {
-    loadLogs();
-  }, [loadLogs]);
+    if (!churchId) return;
+    const controller = new AbortController();
+    loadLogs(controller.signal);
+    return () => controller.abort();
+  }, [churchId, loadLogs]);
 
   useEffect(() => {
-    loadStats();
-  }, [loadStats]);
+    if (churchId) loadStats();
+  }, [churchId, loadStats]);
+
+  const exportPage = async () => {
+    setExporting(true);
+    try {
+      downloadBlob(await auditService.exportPage(query()), 'auditoria.csv');
+    } catch {
+      showToast('No se pudo exportar la página de auditoría', 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const handleFilterChange = (key, value) => {
     setFilters((prev) => ({ ...prev, [key]: value, page: 1 }));
@@ -144,23 +166,6 @@ const AuditLog = () => {
     });
   };
 
-  const renderChanges = (changes) => {
-    if (!changes || Object.keys(changes).length === 0) {
-      return <span className={styles.noChanges}>Sin cambios registrados</span>;
-    }
-    return (
-      <div className={styles.changesGrid}>
-        {Object.entries(changes).map(([key, value]) => (
-          <div key={key} className={styles.changeItem}>
-            <span className={styles.changeKey}>{key}:</span>
-            <span className={styles.changeValue}>
-              {typeof value === 'object' ? JSON.stringify(value) : String(value)}
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  };
 
   const columns = [
     {
@@ -223,12 +228,16 @@ const AuditLog = () => {
     },
   ];
 
+  if (!churchId) {
+    return <p role="status">La bitácora requiere una cuenta administrativa con iglesia asignada.</p>;
+  }
+
   if (loading && logs.length === 0) {
     return (
       <div className={styles.page}>
         <PageHeader
           title="Bitácora de Auditoría"
-          subtitle="Historial de acciones del sistema"
+          subtitle="Historial de operaciones de la iglesia"
           icon={<FaHistory />}
         />
         <Loading size="large" />
@@ -240,17 +249,21 @@ const AuditLog = () => {
     <div className={styles.page}>
       <PageHeader
         title="Bitácora de Auditoría"
-        subtitle="Historial de acciones del sistema"
+        subtitle="Historial de operaciones de la iglesia"
         icon={<FaHistory />}
         actionButton={
-          <button
-            className={styles.filterToggle}
-            onClick={() => setShowFilters(!showFilters)}
-          >
-            <FaFilter /> Filtros
-          </button>
+          <>
+            <button type="button" className={styles.filterToggle} disabled={exporting || loading || Boolean(loadError)} onClick={exportPage}>
+              Exportar página CSV
+            </button>
+            <button type="button" className={styles.filterToggle} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)}>
+              <FaFilter /> Filtros
+            </button>
+          </>
         }
       />
+
+      {loadError && <p role="alert">{loadError}</p>}
 
       {/* Estadísticas */}
       {stats && (
@@ -386,15 +399,15 @@ const AuditLog = () => {
                 </div>
                 <div className={styles.detailRow}>
                   <span className={styles.detailLabel}>ID Entidad:</span>
-                  <code className={styles.entityIdFull}>{log.entityId}</code>
+                  <code className={styles.entityIdFull}>{log.entityId || "—"}</code>
                 </div>
                 <div className={styles.detailRow}>
                   <span className={styles.detailLabel}>Actor:</span>
-                  <span>{log.actorName} ({log.actorEmail})</span>
+                  <span>{log.actorName}{log.actorRole ? ` (${log.actorRole})` : ''}</span>
                 </div>
-                <div className={styles.detailSection}>
-                  <h4>Cambios registrados</h4>
-                  {renderChanges(log.changes)}
+                <div className={styles.detailRow}>
+                  <span className={styles.detailLabel}>Operación</span>
+                  <code className={styles.entityIdFull}>{log.operationId || "—"}</code>
                 </div>
               </div>
             );

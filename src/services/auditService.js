@@ -6,15 +6,17 @@ const cleanParams = (params = {}) =>
   Object.fromEntries(Object.entries(params).filter(([, val]) => val !== '' && val !== null && val !== undefined));
 
 export const auditService = {
-  getAuditLogs: async (params = {}) => {
+  getAuditLogs: async (params = {}, signal) => {
     try {
-      const response = await apiClient.get('/audit-logs', { params: cleanParams(params) });
-      return unwrap(response);
+      const response = await apiClient.get('/audit-logs', { params: cleanParams(params), signal });
+      return response;
     } catch (error) {
-      console.error('Error fetching audit logs:', error);
+      if (signal?.aborted) return null;
       throw error;
     }
   },
+
+  exportPage: (params) => apiClient.downloadFile('/audit-logs/export', { params: cleanParams(params) }),
 
   getAuditLogById: async (id) => {
     try {
